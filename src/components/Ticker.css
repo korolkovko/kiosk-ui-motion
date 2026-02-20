@@ -1,0 +1,25 @@
+.ticker {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 35px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.ticker-track {
+  display: flex;
+  gap: 40px;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.ticker-item {
+  font-family: 'ABC Diatype', Helvetica, sans-serif;
+  font-size: 20px;
+  color: white;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}

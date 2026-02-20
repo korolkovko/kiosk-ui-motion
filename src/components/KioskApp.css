@@ -1,0 +1,269 @@
+/* ============================================
+   KIOSK ROOT — 1920×1080
+   NO transitions here — GSAP owns all animation
+   ============================================ */
+
+.kiosk {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  display: flex;
+  font-family: 'ABC Diatype', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  /* background-color is set/animated exclusively by GSAP */
+}
+
+/* ============================================
+   MENU — left panel
+   ============================================ */
+
+.kiosk-menu {
+  display: flex;
+  gap: 10px;
+  padding: 20px 0 20px 10px;
+  flex-shrink: 0;
+}
+
+/* ============================================
+   CATEGORIES COLUMN
+   — width & fontSize are animated by GSAP FLIP
+   — NO CSS transitions on these
+   ============================================ */
+
+.kiosk-categories {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-self: flex-start;  /* Size to content height — FLIP needs height to change */
+  overflow: hidden;
+  /* NO transition */
+}
+
+.kiosk-categories--focused  { width: 300px; }
+.kiosk-categories--compact  { width: 160px; }
+
+.category-item {
+  cursor: pointer;
+  /* NO transition — GSAP handles opacity & bg */
+}
+
+/* Focused: 4px padding creates space for the red active background */
+.kiosk-categories--focused .category-item { padding: 4px; }
+/* Compact: no padding — tight stack, matches Figma */
+.kiosk-categories--compact .category-item { padding: 0; }
+
+.category-item--active  { background-color: #fd0b00; }
+.category-item--dimmed  { opacity: 0.4; }
+
+.category-name {
+  font-weight: 700;
+  text-transform: uppercase;
+  color: white;
+  line-height: 1;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* NO transition — GSAP FLIP animates fontSize */
+}
+
+.kiosk-categories--focused .category-name { font-size: 36px; }
+.kiosk-categories--compact .category-name { font-size: 20px; }
+
+/* ============================================
+   ITEMS COLUMN
+   — same principle: no CSS transitions
+   ============================================ */
+
+.kiosk-items {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-self: flex-start;  /* Size to content height — scaleY animation needs height to change */
+  overflow: hidden;
+  /* NO transition */
+}
+
+.kiosk-items--focused { width: 620px; }
+/* Compact: 4px gap between items at container level, matches Figma */
+.kiosk-items--compact { width: 300px; gap: 4px; }
+
+.item-row {
+  display: flex;
+  align-items: flex-start;
+  /* NO transition */
+}
+
+/* Focused: padding + gap for layout and active red background */
+.kiosk-items--focused .item-row { gap: 4px; padding: 4px; }
+/* Compact: no padding — tight, matches Figma */
+.kiosk-items--compact .item-row { gap: 0; padding: 0; }
+
+.item-row--active { background-color: #fd0b00; }
+.item-row--dimmed { opacity: 0.4; }
+
+.item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.item-name {
+  font-weight: 700;
+  text-transform: uppercase;
+  color: white;
+  line-height: 1;
+  display: block;
+  /* NO transition — GSAP FLIP animates fontSize */
+}
+
+.kiosk-items--focused .item-name { font-size: 36px; }
+.kiosk-items--compact .item-name { font-size: 20px; }
+
+/* Mod tags */
+.item-mods {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.item-mod {
+  font-weight: 700;
+  font-size: 24px;
+  color: black;
+  text-transform: uppercase;
+}
+
+.item-mod-sep {
+  font-weight: 400;
+  color: black;
+}
+
+/* ============================================
+   PRICE BADGE
+   ============================================ */
+
+.item-price {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 16px;
+  border-radius: 40px;
+  flex-shrink: 0;
+  min-width: 120px;
+  height: 44px;
+}
+
+.item-price--active     { background-color: white; }
+
+.item-price-value {
+  font-weight: 700;
+  font-size: 36px;
+  line-height: 1;
+}
+
+.item-price--active .item-price-value               { color: #fd0b00; }
+.item-price:not(.item-price--active) .item-price-value { color: white; }
+
+.item-price-currency {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 30px;
+  border-radius: 130px;
+  border: 1.8px solid;
+  font-weight: 500;
+  font-size: 20px;
+  text-align: center;
+  line-height: 1;
+}
+
+.item-price--active .item-price-currency                { border-color: #fd0b00; color: #fd0b00; }
+.item-price:not(.item-price--active) .item-price-currency { border-color: white;   color: white; }
+
+/* ============================================
+   IMAGES AREA
+   ============================================ */
+
+.kiosk-images {
+  flex: 1;
+  padding: 20px 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Grid 2×3 */
+.kiosk-images--grid .image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.image-cell {
+  overflow: hidden;
+  display: flex;
+}
+
+/* Single large image */
+.kiosk-images--single .image-single-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 626px;
+}
+
+.image-placeholder {
+  width: 100%;
+  aspect-ratio: 308 / 430;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.image-label {
+  font-weight: 700;
+  font-size: 24px;
+  color: white;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 20px;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+}
+
+.image-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 700;
+  font-size: 20px;
+  color: white;
+  text-transform: uppercase;
+}
+
+/* ============================================
+   ORDER PANEL
+   ============================================ */
+
+.kiosk-order {
+  padding: 160px 20px 20px 40px;
+  flex-shrink: 0;
+}
+
+/* ============================================
+   FLIP perf hint
+   ============================================ */
+
+[data-flip-id] {
+  will-change: transform;
+}
+
+[data-flip-id="categories-col"] {
+  transform-origin: top left;
+}
+
+[data-flip-id="items-col"] {
+  transform-origin: top left;
+}
