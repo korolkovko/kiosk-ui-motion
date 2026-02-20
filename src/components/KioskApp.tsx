@@ -30,10 +30,11 @@ export default function KioskApp() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const flipStateRef = useRef<Flip.FlipState | null>(null);
-  const posterFlipStateRef = useRef<Flip.FlipState | null>(null);
   const prevFocusRef = useRef<FocusColumn>('categories');
   // Captures items-col rect before state change for manual animation
   const itemsColPrevRef = useRef<{ left: number; width: number; height: number } | null>(null);
+  // Captures poster rect before state change for manual animation (forward only)
+  const posterPrevRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
 
   // Set initial background
   useEffect(() => {
@@ -46,7 +47,7 @@ export default function KioskApp() {
   useLayoutEffect(() => {
     if (!containerRef.current) return;
     // Run only when a transition was captured
-    if (!flipStateRef.current && !itemsColPrevRef.current && !posterFlipStateRef.current) return;
+    if (!flipStateRef.current && !itemsColPrevRef.current && !posterPrevRef.current) return;
 
     const isItems = focusColumn === 'items';
     const wasItems = prevFocusRef.current === 'items';
@@ -172,26 +173,44 @@ export default function KioskApp() {
       }
     }
 
-    // ── 5. Poster FLIP ────────────────────────────────────────────────────
+    // ── 5. Poster: manual animation (same pattern as items-col) ─────────────
     //
-    //  Active poster grows from its small grid-cell position to the large
-    //  single-view position (or shrinks back). Using FLIP with scale: true
-    //  and transformOrigin '0% 0%' anchors the animation at the top-left
-    //  corner of the grid cell, so the poster visually "grows outward".
+    //  Why not FLIP for the poster:
+    //  Flip.from() stores a reference to the OLD DOM node (the grid cell).
+    //  After React re-renders, that node is unmounted. FLIP's data-flip-id
+    //  cross-DOM matching is unreliable in practice, causing the poster to
+    //  "jump" with no animation. Additionally, FLIP sets explicit width/height
+    //  on elements even when scale:true is passed, which breaks the CSS Grid
+    //  layout and causes neighbouring cells to shift vertically.
     //
-    if (posterFlipStateRef.current) {
-      const posterState = posterFlipStateRef.current;
-      posterFlipStateRef.current = null;
+    //  Solution: capture the grid-cell rect BEFORE the state change, then in
+    //  useLayoutEffect query the NEW element directly and animate it with
+    //  gsap.fromTo() using pure CSS transforms (x, y, scaleX, scaleY) —
+    //  identical to the items-col approach.
+    //
+    //  Only the forward animation (categories → items) is captured; the
+    //  reverse just snaps back, which avoids the overflow:hidden clip issue
+    //  that would occur when trying to scale the grid cell outward.
+    //
+    const posterEl = container.querySelector<HTMLElement>('[data-flip-id="active-poster"]');
+    if (posterEl && posterPrevRef.current) {
+      const prev = posterPrevRef.current;
+      posterPrevRef.current = null;
 
-      const posterEl = container.querySelector<HTMLElement>('[data-flip-id="active-poster"]');
-      if (posterEl) gsap.set(posterEl, { transformOrigin: '0% 0%' });
+      const newRect = posterEl.getBoundingClientRect();
+      const scaleFromX = prev.width  / newRect.width;
+      const scaleFromY = prev.height / newRect.height;
+      const dx = prev.left - newRect.left;
+      const dy = prev.top  - newRect.top;
 
-      const posterFlipTween = Flip.from(posterState, {
-        duration: DURATION * 2,
-        ease: 'power3.out',
-        scale: true,
-      });
-      tl.add(posterFlipTween, 0);
+      gsap.set(posterEl, { transformOrigin: '0% 0%' });
+
+      const posterTween = gsap.fromTo(posterEl,
+        { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
+        { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
+          duration: DURATION * 2, ease: 'power3.out' }
+      );
+      tl.add(posterTween, 0);
     }
   }, [focusColumn]);
 
@@ -206,7 +225,8 @@ export default function KioskApp() {
     // Items-col: manual animation (position + size both change → FLIP can't
     // produce "grow from left" regardless of transformOrigin)
     const itemsColEl = container.querySelector<HTMLElement>('[data-flip-id="items-col"]');
-    // Active poster: FLIP tracks it across grid ↔ single-view layouts
+    // Active poster: manual animation — same reason as items-col, plus FLIP's
+    // cross-DOM matching (old grid-cell → new single-view element) is unreliable
     const posterEl = container.querySelector<HTMLElement>('[data-flip-id="active-poster"]');
 
     const catItems = container.querySelectorAll('.category-item');
@@ -215,7 +235,7 @@ export default function KioskApp() {
     // Kill running animations
     if (catCol) Flip.killFlipsOf(catCol);
     if (itemsColEl) gsap.killTweensOf(itemsColEl);
-    if (posterEl) Flip.killFlipsOf(posterEl);
+    if (posterEl) gsap.killTweensOf(posterEl);
     gsap.killTweensOf([...(catCol ? [catCol] : []), ...catItems, ...itemRows]);
 
     // Clear leftover inline styles so transitions start from a known state:
@@ -239,8 +259,13 @@ export default function KioskApp() {
       itemsColPrevRef.current = { left: rect.left, width: rect.width, height: rect.height };
     }
 
-    // Capture active-poster FLIP state from clean layout
-    if (posterEl) posterFlipStateRef.current = Flip.getState(posterEl);
+    // Capture poster rect only when entering items view (forward animation).
+    // Reverse (items → categories) deliberately has no poster animation to
+    // avoid overflow:hidden clipping when the grid cell tries to scale up.
+    if (newFocus === 'items' && posterEl) {
+      const rect = posterEl.getBoundingClientRect();
+      posterPrevRef.current = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
 
     setFocusColumn(newFocus);
   }, []);
