@@ -19,6 +19,7 @@ const BG: Record<FocusColumn, string> = {
 
 const DURATION = 0.2;
 const EASE = 'power2.inOut';
+const POSTER_GAP = 36; // px gap between stacked posters (matches CSS)
 
 export default function KioskApp() {
   const [focusColumn, setFocusColumn] = useState<FocusColumn>('categories');
@@ -33,8 +34,10 @@ export default function KioskApp() {
   const prevFocusRef = useRef<FocusColumn>('categories');
   // Captures items-col rect before state change for manual animation
   const itemsColPrevRef = useRef<{ left: number; width: number; height: number } | null>(null);
-  // Captures poster rect before state change for manual animation (forward only)
-  const posterPrevRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
+  // Captures grid cell rects before state change for poster stack animation (forward only)
+  const gridCellRectsRef = useRef<DOMRect[]>([]);
+  // Ref to the image stack element (items view) for scroll animation
+  const imageStackRef = useRef<HTMLDivElement>(null);
 
   // Set initial background
   useEffect(() => {
@@ -47,7 +50,7 @@ export default function KioskApp() {
   useLayoutEffect(() => {
     if (!containerRef.current) return;
     // Run only when a transition was captured
-    if (!flipStateRef.current && !itemsColPrevRef.current && !posterPrevRef.current) return;
+    if (!flipStateRef.current && !itemsColPrevRef.current && gridCellRectsRef.current.length === 0) return;
 
     const isItems = focusColumn === 'items';
     const wasItems = prevFocusRef.current === 'items';
@@ -173,46 +176,57 @@ export default function KioskApp() {
       }
     }
 
-    // ── 5. Poster: manual animation (same pattern as items-col) ─────────────
+    // ── 5. Poster stack: animate every poster from its grid cell position ────
     //
-    //  Why not FLIP for the poster:
-    //  Flip.from() stores a reference to the OLD DOM node (the grid cell).
-    //  After React re-renders, that node is unmounted. FLIP's data-flip-id
-    //  cross-DOM matching is unreliable in practice, causing the poster to
-    //  "jump" with no animation. Additionally, FLIP sets explicit width/height
-    //  on elements even when scale:true is passed, which breaks the CSS Grid
-    //  layout and causes neighbouring cells to shift vertically.
+    //  Each poster in the vertical stack animates from its corresponding grid
+    //  cell (captured before the state change) to its natural position in the
+    //  stack. Pure CSS transforms (x, y, scaleX, scaleY) leave document flow
+    //  untouched — no FLIP, no explicit width/height overrides.
     //
-    //  Solution: capture the grid-cell rect BEFORE the state change, then in
-    //  useLayoutEffect query the NEW element directly and animate it with
-    //  gsap.fromTo() using pure CSS transforms (x, y, scaleX, scaleY) —
-    //  identical to the items-col approach.
+    //  Only forward (categories → items). Reverse just snaps back (no issue
+    //  with overflow:hidden clipping on this path).
     //
-    //  Only the forward animation (categories → items) is captured; the
-    //  reverse just snaps back, which avoids the overflow:hidden clip issue
-    //  that would occur when trying to scale the grid cell outward.
-    //
-    const posterEl = container.querySelector<HTMLElement>('[data-flip-id="active-poster"]');
-    if (posterEl && posterPrevRef.current) {
-      const prev = posterPrevRef.current;
-      posterPrevRef.current = null;
+    if (isItems && gridCellRectsRef.current.length > 0) {
+      const stackEl = container.querySelector<HTMLElement>('.image-stack');
+      if (stackEl) {
+        const gridRects = gridCellRectsRef.current;
+        gridCellRectsRef.current = [];
 
-      const newRect = posterEl.getBoundingClientRect();
-      const scaleFromX = prev.width  / newRect.width;
-      const scaleFromY = prev.height / newRect.height;
-      const dx = prev.left - newRect.left;
-      const dy = prev.top  - newRect.top;
+        const posterEls = stackEl.querySelectorAll<HTMLElement>('.image-placeholder');
+        posterEls.forEach((posterEl, i) => {
+          const gridRect = gridRects[i];
+          if (!gridRect) return; // no corresponding grid cell → skip
 
-      gsap.set(posterEl, { transformOrigin: '0% 0%' });
+          gsap.killTweensOf(posterEl);
+          const newRect = posterEl.getBoundingClientRect();
+          const scaleFromX = gridRect.width  / newRect.width;
+          const scaleFromY = gridRect.height / newRect.height;
+          const dx = gridRect.left - newRect.left;
+          const dy = gridRect.top  - newRect.top;
 
-      const posterTween = gsap.fromTo(posterEl,
-        { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
-        { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
-          duration: DURATION * 2, ease: 'power3.out' }
-      );
-      tl.add(posterTween, 0);
+          gsap.set(posterEl, { transformOrigin: '0% 0%' });
+          const posterTween = gsap.fromTo(posterEl,
+            { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
+            { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
+              duration: DURATION * 2, ease: 'power3.out' }
+          );
+          tl.add(posterTween, 0);
+        });
+      }
     }
   }, [focusColumn]);
+
+  // ─── Stack scroll: keep active poster at the top ───────────────────────────
+  useLayoutEffect(() => {
+    if (focusColumn !== 'items' || !imageStackRef.current) return;
+    const stack = imageStackRef.current;
+    const firstPoster = stack.querySelector<HTMLElement>('.image-placeholder');
+    if (!firstPoster) return;
+    // offsetHeight = CSS layout height, unaffected by CSS transforms
+    const posterHeight = firstPoster.offsetHeight;
+    const targetY = -activeItemIndex * (posterHeight + POSTER_GAP);
+    gsap.to(stack, { y: targetY, duration: DURATION, ease: EASE });
+  }, [activeItemIndex, focusColumn]);
 
   // ─── Capture state BEFORE state change, then switch ────────────────────────
   const captureAndSwitch = useCallback((newFocus: FocusColumn) => {
@@ -225,9 +239,6 @@ export default function KioskApp() {
     // Items-col: manual animation (position + size both change → FLIP can't
     // produce "grow from left" regardless of transformOrigin)
     const itemsColEl = container.querySelector<HTMLElement>('[data-flip-id="items-col"]');
-    // Active poster: manual animation — same reason as items-col, plus FLIP's
-    // cross-DOM matching (old grid-cell → new single-view element) is unreliable
-    const posterEl = container.querySelector<HTMLElement>('[data-flip-id="active-poster"]');
 
     const catItems = container.querySelectorAll('.category-item');
     const itemRows = container.querySelectorAll('.item-row');
@@ -235,7 +246,12 @@ export default function KioskApp() {
     // Kill running animations
     if (catCol) Flip.killFlipsOf(catCol);
     if (itemsColEl) gsap.killTweensOf(itemsColEl);
-    if (posterEl) gsap.killTweensOf(posterEl);
+    // Kill stack + individual poster tweens (if currently in items view)
+    if (imageStackRef.current) {
+      gsap.killTweensOf(imageStackRef.current);
+      const stackPosterEls = imageStackRef.current.querySelectorAll<HTMLElement>('.image-placeholder');
+      gsap.killTweensOf([...stackPosterEls]);
+    }
     gsap.killTweensOf([...(catCol ? [catCol] : []), ...catItems, ...itemRows]);
 
     // Clear leftover inline styles so transitions start from a known state:
@@ -247,7 +263,6 @@ export default function KioskApp() {
     //     as "natural" CSS values by the upcoming fromTo() calls
     if (catCol) gsap.set(catCol, { clearProps: 'transform' });
     if (itemsColEl) gsap.set(itemsColEl, { clearProps: 'transform' });
-    if (posterEl) gsap.set(posterEl, { clearProps: 'transform' });
     gsap.set([...catItems, ...itemRows], { clearProps: 'opacity' });
 
     // Capture categories-col FLIP state from clean layout
@@ -259,12 +274,12 @@ export default function KioskApp() {
       itemsColPrevRef.current = { left: rect.left, width: rect.width, height: rect.height };
     }
 
-    // Capture poster rect only when entering items view (forward animation).
-    // Reverse (items → categories) deliberately has no poster animation to
-    // avoid overflow:hidden clipping when the grid cell tries to scale up.
-    if (newFocus === 'items' && posterEl) {
-      const rect = posterEl.getBoundingClientRect();
-      posterPrevRef.current = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    // Capture ALL grid cell rects when entering items view (forward only).
+    // Each poster in the stack animates from its corresponding grid cell.
+    // Reverse (items → categories) deliberately snaps — no animation needed.
+    if (newFocus === 'items') {
+      const gridCells = container.querySelectorAll<HTMLElement>('.image-cell .image-placeholder');
+      gridCellRectsRef.current = Array.from(gridCells).map(el => el.getBoundingClientRect());
     }
 
     setFocusColumn(newFocus);
@@ -393,18 +408,17 @@ export default function KioskApp() {
         className={`kiosk-images ${isItemsFocused ? 'kiosk-images--single' : 'kiosk-images--grid'}`}
       >
         {isItemsFocused ? (
-          <div className="image-single-wrap">
-            <div
-              className="image-placeholder"
-              data-flip-id="active-poster"
-              style={{ backgroundColor: getItemColor(activeItemIndex) }}
-            >
-              <span className="image-label">{activeItems[activeItemIndex]?.name}</span>
-            </div>
-            <div className="image-details">
-              <span>SUGAR ++</span>
-              <span>SIZE M</span>
-            </div>
+          /* Vertical stack — active poster at top, others peeking below */
+          <div className="image-stack" ref={imageStackRef}>
+            {activeItems.map((item, i) => (
+              <div
+                key={item.id}
+                className="image-placeholder"
+                style={{ backgroundColor: getItemColor(i) }}
+              >
+                <span className="image-label">{item.name}</span>
+              </div>
+            ))}
           </div>
         ) : (
           <div className="image-grid">
@@ -414,7 +428,6 @@ export default function KioskApp() {
                 <div key={i} className="image-cell">
                   <div
                     className="image-placeholder"
-                    data-flip-id={i === activeItemIndex ? 'active-poster' : undefined}
                     style={{ backgroundColor: item ? getItemColor(i) : '#222' }}
                   >
                     {item && <span className="image-label">{item.name}</span>}

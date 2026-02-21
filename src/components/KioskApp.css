@@ -206,12 +206,18 @@
   display: flex;
 }
 
-/* Single large image */
-.kiosk-images--single .image-single-wrap {
+/* Vertical stack of posters in items view
+   — .kiosk-images already has overflow:hidden, which clips the stack */
+.kiosk-images--single .image-stack {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 36px;       /* POSTER_GAP — must match the JS constant */
   max-width: 626px;
+  /* NO overflow:hidden here — the clipping comes from .kiosk-images */
+}
+
+.image-stack .image-placeholder {
+  flex-shrink: 0;  /* prevent flex from compressing the aspect-ratio height */
 }
 
 .image-placeholder {
@@ -231,16 +237,6 @@
   text-align: center;
   padding: 20px;
   text-shadow: 0 2px 8px rgba(0,0,0,0.5);
-}
-
-.image-details {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-weight: 700;
-  font-size: 20px;
-  color: white;
-  text-transform: uppercase;
 }
 
 /* ============================================
