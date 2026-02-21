@@ -36,6 +36,8 @@ export default function KioskApp() {
   const itemsColPrevRef = useRef<{ left: number; width: number; height: number } | null>(null);
   // Captures grid cell rects before state change for poster stack animation (forward only)
   const gridCellRectsRef = useRef<DOMRect[]>([]);
+  // Captures stack poster rects before state change for reverse animation (items → categories)
+  const stackPosterRectsRef = useRef<DOMRect[]>([]);
   // Ref to the image stack element (items view) for scroll animation
   const imageStackRef = useRef<HTMLDivElement>(null);
 
@@ -50,7 +52,7 @@ export default function KioskApp() {
   useLayoutEffect(() => {
     if (!containerRef.current) return;
     // Run only when a transition was captured
-    if (!flipStateRef.current && !itemsColPrevRef.current && gridCellRectsRef.current.length === 0) return;
+    if (!flipStateRef.current && !itemsColPrevRef.current && gridCellRectsRef.current.length === 0 && stackPosterRectsRef.current.length === 0) return;
 
     const isItems = focusColumn === 'items';
     const wasItems = prevFocusRef.current === 'items';
@@ -214,6 +216,41 @@ export default function KioskApp() {
         });
       }
     }
+
+    // ── 6. Grid cells: animate back from stack positions to grid ─────────────
+    //
+    //  Reverse of section 5. Each grid cell (.image-cell wrapper) starts at
+    //  the visual position/size of its corresponding stack poster and shrinks
+    //  to its natural grid position/size. Animating the wrapper (not the inner
+    //  .image-placeholder) avoids overflow:hidden clipping mid-animation.
+    //  overflow:visible is set temporarily and restored in onComplete.
+    //
+    if (!isItems && stackPosterRectsRef.current.length > 0) {
+      const stackRects = stackPosterRectsRef.current;
+      stackPosterRectsRef.current = [];
+
+      const gridCellEls = container.querySelectorAll<HTMLElement>('.image-cell');
+      gridCellEls.forEach((cellEl, i) => {
+        const stackRect = stackRects[i];
+        if (!stackRect) return; // no corresponding stack poster → skip
+
+        const newRect = cellEl.getBoundingClientRect();
+        const scaleFromX = stackRect.width  / newRect.width;
+        const scaleFromY = stackRect.height / newRect.height;
+        const dx = stackRect.left - newRect.left;
+        const dy = stackRect.top  - newRect.top;
+
+        gsap.set(cellEl, { transformOrigin: '0% 0%', overflow: 'visible' });
+        const cellTween = gsap.fromTo(cellEl,
+          { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
+          { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
+            duration: DURATION * 2, ease: 'power3.out',
+            onComplete: () => gsap.set(cellEl, { clearProps: 'overflow,transform' })
+          }
+        );
+        tl.add(cellTween, 0);
+      });
+    }
   }, [focusColumn]);
 
   // ─── Stack scroll: keep active poster at the top ───────────────────────────
@@ -252,6 +289,10 @@ export default function KioskApp() {
       const stackPosterEls = imageStackRef.current.querySelectorAll<HTMLElement>('.image-placeholder');
       gsap.killTweensOf([...stackPosterEls]);
     }
+    // Kill grid cell tweens and restore their styles (if currently in categories view)
+    const gridCellEls = container.querySelectorAll<HTMLElement>('.image-cell');
+    gsap.killTweensOf([...gridCellEls]);
+    gsap.set([...gridCellEls], { clearProps: 'overflow,transform' });
     gsap.killTweensOf([...(catCol ? [catCol] : []), ...catItems, ...itemRows]);
 
     // Clear leftover inline styles so transitions start from a known state:
@@ -274,12 +315,19 @@ export default function KioskApp() {
       itemsColPrevRef.current = { left: rect.left, width: rect.width, height: rect.height };
     }
 
-    // Capture ALL grid cell rects when entering items view (forward only).
+    // Capture ALL grid cell rects when entering items view (categories → items).
     // Each poster in the stack animates from its corresponding grid cell.
-    // Reverse (items → categories) deliberately snaps — no animation needed.
     if (newFocus === 'items') {
       const gridCells = container.querySelectorAll<HTMLElement>('.image-cell .image-placeholder');
       gridCellRectsRef.current = Array.from(gridCells).map(el => el.getBoundingClientRect());
+    }
+
+    // Capture ALL stack poster rects when leaving items view (items → categories).
+    // getBoundingClientRect() returns the visual position (stack y-transform included),
+    // so each rect correctly represents what the user sees at the moment of transition.
+    if (newFocus === 'categories' && imageStackRef.current) {
+      const stackPosterEls = imageStackRef.current.querySelectorAll<HTMLElement>('.image-placeholder');
+      stackPosterRectsRef.current = Array.from(stackPosterEls).map(el => el.getBoundingClientRect());
     }
 
     setFocusColumn(newFocus);
