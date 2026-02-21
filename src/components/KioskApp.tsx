@@ -464,7 +464,9 @@ export default function KioskApp() {
                 className="image-placeholder"
                 style={{ backgroundColor: getItemColor(i) }}
               >
-                <span className="image-label">{item.name}</span>
+                {item.image && (
+                  <img src={item.image} alt={item.name} className="image-media" />
+                )}
               </div>
             ))}
           </div>
@@ -478,7 +480,9 @@ export default function KioskApp() {
                     className="image-placeholder"
                     style={{ backgroundColor: item ? getItemColor(i) : '#222' }}
                   >
-                    {item && <span className="image-label">{item.name}</span>}
+                    {item?.image && (
+                      <img src={item.image} alt={item.name} className="image-media" />
+                    )}
                   </div>
                 </div>
               );
