@@ -122,7 +122,7 @@ export default function KioskApp() {
         tl.fromTo(detailInfo,
           { x: dx, y: dy, scale: scaleFrom, opacity: 0 },
           { x: 0, y: 0, scale: 1, opacity: 1, duration: 0.25, ease: 'power2.out',
-            onComplete: () => gsap.set(detailInfo, { clearProps: 'transform,opacity' }) },
+            onComplete: () => { gsap.set(detailInfo, { clearProps: 'transform,opacity' }); } },
           0
         );
       } else if (detailInfo) {
@@ -157,7 +157,7 @@ export default function KioskApp() {
         tl.fromTo(menu,
           { opacity: 0 },
           { opacity: 1, duration: 0.27, ease: 'power2.in',
-            onComplete: () => gsap.set(menu, { clearProps: 'opacity' }) },
+            onComplete: () => { gsap.set(menu, { clearProps: 'opacity' }); } },
           0
         );
       }
@@ -348,7 +348,7 @@ export default function KioskApp() {
           { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
           { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
             duration: DURATION * 2, ease: 'power3.out',
-            onComplete: () => gsap.set(cellEl, { clearProps: 'overflow,transform' })
+            onComplete: () => { gsap.set(cellEl, { clearProps: 'overflow,transform' }); }
           }
         );
         tl.add(cellTween, 0);
