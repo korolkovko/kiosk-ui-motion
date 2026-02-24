@@ -3,6 +3,7 @@ import './OrderPanel.css';
 
 interface OrderPanelProps {
   items: OrderItem[];
+  isFocused?: boolean;
 }
 
 function formatLine(label: string, value: string, total: number): string {
@@ -10,7 +11,7 @@ function formatLine(label: string, value: string, total: number): string {
   return `${label}${dots}${value}`;
 }
 
-export default function OrderPanel({ items }: OrderPanelProps) {
+export default function OrderPanel({ items, isFocused }: OrderPanelProps) {
   const totalPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   return (
@@ -34,7 +35,7 @@ export default function OrderPanel({ items }: OrderPanelProps) {
         <p className="order-total">{formatLine('Total', `${totalPrice}₽`, 35)}</p>
       </div>
 
-      <button className="order-button">
+      <button className={`order-button ${isFocused ? 'order-button--focused' : ''}`}>
         <span>MAKE ORDER</span>
       </button>
     </div>

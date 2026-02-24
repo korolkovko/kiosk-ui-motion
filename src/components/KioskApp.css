@@ -239,12 +239,196 @@
 }
 
 /* ============================================
+   DETAIL VIEW — product card
+   NO transitions — GSAP owns all animation
+   ============================================ */
+
+/* Left info panel */
+/* Must match kiosk-menu outer width (160+10+620+10pad = 800px)
+   so the center column right edge stays aligned between views */
+.detail-info {
+  flex-shrink: 0;
+  width: 800px;
+  padding: 20px 0 20px 10px;
+}
+
+.detail-title {
+  font-weight: 700;
+  font-size: 64px;
+  text-transform: uppercase;
+  color: white;
+  line-height: 1;
+}
+
+.detail-mods {
+  font-weight: 700;
+  font-size: 40px;
+  text-transform: uppercase;
+  color: white;
+  line-height: 1;
+  margin-top: 8px;
+  font-style: italic;
+}
+
+.detail-mods-sep {
+  font-weight: 400;
+}
+
+.detail-description {
+  margin-top: 100px;
+  font-size: 20px;
+  color: white;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+
+.detail-description-line {
+  margin-bottom: 2px;
+}
+
+.detail-description-text {
+  margin-top: 16px;
+  text-transform: none;
+}
+
+/* Center content in detail view — position:relative makes it the
+   offsetParent so child offsetTop is relative to this element */
+.kiosk-images--detail .detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 626px;    /* match image-stack width: same right edge in both views */
+  position: relative;
+}
+
+.detail-content .image-placeholder {
+  flex-shrink: 0;
+}
+
+/* ── Modifier cards ── */
+
+.mod-card {
+  border-radius: 48px;
+  padding: 32px 56px 56px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.mod-card--focused {
+  background-color: #fd0b00;
+}
+
+.mod-card--unfocused {
+  background-color: white;
+}
+
+.mod-card-title {
+  font-weight: 700;
+  font-size: 36px;
+  text-transform: uppercase;
+  line-height: 1;
+  padding: 4px;
+}
+
+.mod-card--focused .mod-card-title { color: white; }
+.mod-card--unfocused .mod-card-title { color: black; }
+
+/* Bar segments */
+.mod-bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.mod-segment {
+  flex: 1;
+  height: 14px;
+}
+
+/* Focused card: white bars */
+.mod-card--focused .mod-segment--filled {
+  background-color: white;
+}
+
+.mod-card--focused .mod-segment--empty {
+  border: 1px solid white;
+}
+
+/* Unfocused card: black bars */
+.mod-card--unfocused .mod-segment--filled {
+  background-color: black;
+}
+
+.mod-card--unfocused .mod-segment--empty {
+  border: 1px solid black;
+}
+
+/* ── Action buttons (ADD / DELETE) ── */
+
+.detail-action {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px;
+}
+
+.detail-action--focused {
+  background-color: #fd0b00;
+}
+
+.detail-action-label {
+  flex: 1;
+  font-weight: 700;
+  font-size: 36px;
+  text-transform: uppercase;
+  color: white;
+  line-height: 1;
+}
+
+/* Price badge on ADD button */
+.detail-action-price {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 16px;
+  border-radius: 40px;
+  flex-shrink: 0;
+  min-width: 120px;
+  height: 44px;
+}
+
+.detail-action-price-value {
+  font-weight: 700;
+  font-size: 36px;
+  color: white;
+  line-height: 1;
+}
+
+.detail-action-price-currency {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 30px;
+  border-radius: 130px;
+  border: 1.8px solid white;
+  font-weight: 500;
+  font-size: 20px;
+  color: white;
+  text-align: center;
+  line-height: 1;
+}
+
+/* ============================================
    ORDER PANEL
    ============================================ */
 
 .kiosk-order {
-  padding: 160px 20px 20px 40px;
   flex-shrink: 0;
+  width: 398px;        /* 1920 - 1522 = 398; Figma order-group starts at left: 1522px */
+  padding: 160px 0 20px 0;
 }
 
 /* ============================================

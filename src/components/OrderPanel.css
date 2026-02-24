@@ -8,8 +8,9 @@
 
 .order-header {
   display: flex;
-  justify-content: center;
-  padding-bottom: 8px;
+  justify-content: flex-start;
+  padding-left: 133px;   /* Figma: ORDER label at left 1655 = col-start 1522 + 133px */
+  padding-bottom: 13px;  /* 13px + 8px gap = 21px below → title-to-content = 41px (matches Figma) */
 }
 
 .order-title {
@@ -71,6 +72,14 @@
   font-size: 20px;
   text-transform: uppercase;
   color: black;
+}
+
+.order-button--focused {
+  background: #fd0b00;
+}
+
+.order-button--focused span {
+  color: white;
 }
 
 .order-button:hover {

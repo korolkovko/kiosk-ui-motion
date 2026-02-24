@@ -1,9 +1,18 @@
+export interface ModifierConfig {
+  name: string;       // "SUGAR", "SIZE"
+  values: string[];   // ["+", "++", "+++"] or ["S", "M", "L"]
+  default: number;    // starting index (0-based)
+}
+
 export interface MenuItem {
   id: string;
   name: string;
   price: number;
   mods?: string[];
-  image: string;
+  modifiers?: ModifierConfig[];
+  description?: string;
+  image?: string;
+  video?: string;
 }
 
 export interface Category {
@@ -18,4 +27,4 @@ export interface OrderItem {
   quantity: number;
 }
 
-export type FocusColumn = 'categories' | 'items';
+export type FocusColumn = 'categories' | 'items' | 'detail' | 'order';
