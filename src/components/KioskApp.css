@@ -1,6 +1,6 @@
 /* ============================================
    KIOSK ROOT — 1920×1080
-   NO transitions here — GSAP owns all animation
+   NO transitions here — Motion.dev owns all animation
    ============================================ */
 
 .kiosk {
@@ -10,7 +10,7 @@
   overflow: hidden;
   display: flex;
   font-family: 'ABC Diatype', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  /* background-color is set/animated exclusively by GSAP */
+  /* background-color is set/animated exclusively by Motion.dev */
 }
 
 /* ============================================
@@ -26,7 +26,7 @@
 
 /* ============================================
    CATEGORIES COLUMN
-   — width & fontSize are animated by GSAP FLIP
+   — width & fontSize are animated by Motion.dev (manual FLIP)
    — NO CSS transitions on these
    ============================================ */
 
@@ -44,7 +44,7 @@
 
 .category-item {
   cursor: pointer;
-  /* NO transition — GSAP handles opacity & bg */
+  /* NO transition — Motion.dev handles opacity & bg */
 }
 
 /* Focused: 4px padding creates space for the red active background */
@@ -64,7 +64,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* NO transition — GSAP FLIP animates fontSize */
+  /* NO transition — Motion.dev animates fontSize via scale */
 }
 
 .kiosk-categories--focused .category-name { font-size: 36px; }
@@ -113,7 +113,7 @@
   color: white;
   line-height: 1;
   display: block;
-  /* NO transition — GSAP FLIP animates fontSize */
+  /* NO transition — Motion.dev animates fontSize via scale */
 }
 
 .kiosk-items--focused .item-name { font-size: 36px; }
@@ -240,7 +240,7 @@
 
 /* ============================================
    DETAIL VIEW — product card
-   NO transitions — GSAP owns all animation
+   NO transitions — Motion.dev owns all animation
    ============================================ */
 
 /* Left info panel */
@@ -432,17 +432,10 @@
 }
 
 /* ============================================
-   FLIP perf hint
+   Perf hint — transform is animated by Motion.dev
    ============================================ */
 
-[data-flip-id] {
+.kiosk-categories,
+.kiosk-items {
   will-change: transform;
-}
-
-[data-flip-id="categories-col"] {
-  transform-origin: top left;
-}
-
-[data-flip-id="items-col"] {
-  transform-origin: top left;
 }

@@ -1,5 +1,5 @@
 import { useRef, useEffect } from 'react';
-import gsap from 'gsap';
+import { animate } from 'motion';
 import './Ticker.css';
 
 const messages = [
@@ -15,14 +15,15 @@ export default function Ticker() {
     const track = trackRef.current;
     if (!track) return;
 
-    const tween = gsap.to(track, {
-      xPercent: -50,
-      duration: 20,
-      ease: 'none',
-      repeat: -1,
-    });
+    const halfWidth = track.scrollWidth / 2;
 
-    return () => { tween.kill(); };
+    const anim = animate(
+      track,
+      { x: [0, -halfWidth] },
+      { duration: 20, ease: 'linear', repeat: Infinity },
+    );
+
+    return () => { anim.stop(); };
   }, []);
 
   const repeatedMessages = [...messages, ...messages, ...messages, ...messages];

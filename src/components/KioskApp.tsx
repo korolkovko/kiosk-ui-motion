@@ -1,13 +1,12 @@
 import { useState, useCallback, useEffect, useRef, useLayoutEffect } from 'react';
-import gsap from 'gsap';
-import { Flip } from 'gsap/Flip';
+import { animate } from 'motion';
 import { menuData } from '../data/menu';
 import type { FocusColumn, OrderItem } from '../data/types';
 import OrderPanel from './OrderPanel';
 import Ticker from './Ticker';
 import './KioskApp.css';
 
-gsap.registerPlugin(Flip);
+type Anim = ReturnType<typeof animate>;
 
 const ITEM_COLORS = ['#c4956a', '#e85d3a', '#f5c518', '#3a7bd5', '#8b5e3c', '#6b88a4'];
 const getItemColor = (i: number) => ITEM_COLORS[i % ITEM_COLORS.length];
@@ -20,9 +19,30 @@ const BG: Record<FocusColumn, string> = {
 };
 
 const DURATION = 0.2;
-const EASE = 'power2.inOut';
 const POSTER_GAP = 36; // px gap between stacked posters (matches CSS)
 const DETAIL_FOCUS_Y = 350; // px from kiosk top — fixed Y where focused item sits
+
+// Motion.dev cubic-bezier equivalents of GSAP easings
+const EASE_IN_OUT: [number, number, number, number] = [0.45, 0, 0.55, 1]; // power2.inOut
+const EASE_OUT: [number, number, number, number] = [0.22, 1, 0.36, 1];     // power2.out
+const EASE_IN: [number, number, number, number] = [0.55, 0, 1, 0.45];       // power2.in
+const EASE_OUT_3: [number, number, number, number] = [0.33, 1, 0.68, 1];   // power3.out
+
+/** Remove specific inline style properties from an element */
+function clearInlineProps(el: HTMLElement, props: string): void {
+  for (const prop of props.split(',')) {
+    const p = prop.trim();
+    if (p === 'transform') {
+      // Motion.dev hybrid engine may use composite transform or individual CSS properties
+      el.style.removeProperty('transform');
+      el.style.removeProperty('translate');
+      el.style.removeProperty('scale');
+      el.style.removeProperty('rotate');
+    } else {
+      el.style.removeProperty(p);
+    }
+  }
+}
 
 export default function KioskApp() {
   const [focusColumn, setFocusColumn] = useState<FocusColumn>('categories');
@@ -35,7 +55,8 @@ export default function KioskApp() {
   ]);
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const flipStateRef = useRef<Flip.FlipState | null>(null);
+  // Captures categories-col rect before state change for manual FLIP
+  const catColPrevRef = useRef<DOMRect | null>(null);
   const prevFocusRef = useRef<FocusColumn>('categories');
   const focusColumnRef = useRef<FocusColumn>('categories');
   focusColumnRef.current = focusColumn;
@@ -57,8 +78,36 @@ export default function KioskApp() {
   const menuCloneRef = useRef<HTMLElement | null>(null);
   // Holds a DOM clone of detail-info for dissolve animation (detail → items)
   const detailCloneRef = useRef<HTMLElement | null>(null);
-  // Captures detail-content GSAP y value before switching back to items
+  // Captures detail-content y value before switching back to items
   const detailScrollYRef = useRef<number | null>(null);
+  // Track current translateY values for detail-content and image-stack
+  const detailContentYRef = useRef<number>(0);
+  const imageStackYRef = useRef<number>(0);
+
+  // Track all active animations so captureAndSwitch can stop them
+  const activeAnimsRef = useRef<Anim[]>([]);
+
+  /** Track an animation and auto-remove it when finished */
+  const trackAnim = useCallback((anim: Anim): Anim => {
+    activeAnimsRef.current.push(anim);
+    anim.finished.then(() => {
+      const idx = activeAnimsRef.current.indexOf(anim);
+      if (idx !== -1) activeAnimsRef.current.splice(idx, 1);
+    }).catch(() => {
+      // Animation was stopped/cancelled — already handled
+    });
+    return anim;
+  }, []);
+
+  /** Cancel all tracked animations and clear the list.
+   *  .cancel() reverts elements to pre-animation state AND rejects .finished,
+   *  so stale .then() callbacks won't fire and clear styles set by new animations. */
+  const stopAllAnims = useCallback((): void => {
+    for (const anim of activeAnimsRef.current) {
+      anim.cancel();
+    }
+    activeAnimsRef.current = [];
+  }, []);
 
   const activeCategory = menuData[activeCategoryIndex];
   const activeItems = activeCategory.items;
@@ -69,11 +118,11 @@ export default function KioskApp() {
   // Set initial background
   useEffect(() => {
     if (containerRef.current) {
-      gsap.set(containerRef.current, { backgroundColor: BG.categories });
+      containerRef.current.style.backgroundColor = BG.categories;
     }
   }, []);
 
-  // ─── GSAP animation after DOM update ──────────────────────────────────────
+  // ─── Motion animation after DOM update ─────────────────────────────────────
   useLayoutEffect(() => {
     if (!containerRef.current) return;
 
@@ -81,7 +130,7 @@ export default function KioskApp() {
     const transitionHappened = prevFocus !== focusColumn;
 
     // Run only when a transition was captured
-    if (!transitionHappened && !flipStateRef.current && !itemsColPrevRef.current && gridCellRectsRef.current.length === 0 && stackPosterRectsRef.current.length === 0) return;
+    if (!transitionHappened && !catColPrevRef.current && !itemsColPrevRef.current && gridCellRectsRef.current.length === 0 && stackPosterRectsRef.current.length === 0) return;
 
     const isItems = focusColumn === 'items';
     const isDetail = focusColumn === 'detail';
@@ -90,7 +139,6 @@ export default function KioskApp() {
     prevFocusRef.current = focusColumn;
 
     const container = containerRef.current;
-    const tl = gsap.timeline();
 
     // ── Transitions involving order column ─────────────────────────────────
     // Order is only reachable from detail — no layout change, just focus shift.
@@ -101,11 +149,11 @@ export default function KioskApp() {
     // ── Transition: items → detail ─────────────────────────────────────────
     if (isDetail && wasItems) {
       // Dissolve the menu clone (created before state change)
-      // Keep ref alive so captureAndSwitch cleanup can find it if user switches fast
       if (menuCloneRef.current) {
         const clone = menuCloneRef.current;
-        tl.to(clone, { opacity: 0, duration: 0.12, ease: EASE,
-          onComplete: () => { clone.remove(); menuCloneRef.current = null; } }, 0);
+        const a = animate(clone, { opacity: [1, 0] }, { duration: 0.12, ease: EASE_IN_OUT });
+        trackAnim(a);
+        a.finished.then(() => { clone.remove(); menuCloneRef.current = null; }).catch(() => {});
       }
 
       // Detail-info: scale from items-col position, grow from top-left corner
@@ -118,25 +166,29 @@ export default function KioskApp() {
         const dy = fromRect.top - newRect.top;
         const scaleFrom = fromRect.width / newRect.width; // ~0.775 (620/800)
 
-        gsap.set(detailInfo, { transformOrigin: '0% 0%' });
-        tl.fromTo(detailInfo,
-          { x: dx, y: dy, scale: scaleFrom, opacity: 0 },
-          { x: 0, y: 0, scale: 1, opacity: 1, duration: 0.25, ease: 'power2.out',
-            onComplete: () => { gsap.set(detailInfo, { clearProps: 'transform,opacity' }); } },
-          0
-        );
+        detailInfo.style.transformOrigin = '0% 0%';
+        const a = animate(detailInfo, {
+          x: [dx, 0],
+          y: [dy, 0],
+          scale: [scaleFrom, 1],
+          opacity: [0, 1],
+        }, { duration: 0.25, ease: EASE_OUT });
+        trackAnim(a);
+        a.finished.then(() => { clearInlineProps(detailInfo, 'transform,opacity'); }).catch(() => {});
       } else if (detailInfo) {
-        tl.fromTo(detailInfo, { opacity: 0 }, { opacity: 1, duration: DURATION, ease: EASE }, 0);
+        trackAnim(animate(detailInfo, { opacity: [0, 1] }, { duration: DURATION, ease: EASE_IN_OUT }));
       }
 
       // Modifier cards + actions: subtle fade-in (poster scroll reveals them)
       const modCards = container.querySelectorAll<HTMLElement>('.mod-card, .detail-action');
       if (modCards.length) {
-        tl.fromTo(modCards,
-          { opacity: 0 },
-          { opacity: 1, duration: 0.3, ease: 'power2.out', stagger: 0.04 },
-          0.15
-        );
+        Array.from(modCards).forEach((el, i) => {
+          trackAnim(animate(el, { opacity: [0, 1] }, {
+            duration: 0.3,
+            ease: EASE_OUT,
+            delay: 0.15 + i * 0.04,
+          }));
+        });
       }
       return;
     }
@@ -144,44 +196,50 @@ export default function KioskApp() {
     // ── Transition: detail → items ─────────────────────────────────────────
     if (isItems && wasDetail) {
       // Dissolve the detail-info clone (created before state change)
-      // Keep ref alive so captureAndSwitch cleanup can find it if user switches fast
       if (detailCloneRef.current) {
         const clone = detailCloneRef.current;
-        tl.to(clone, { opacity: 0, duration: 0.25, ease: EASE,
-          onComplete: () => { clone.remove(); detailCloneRef.current = null; } }, 0);
+        const a = animate(clone, { opacity: [1, 0] }, { duration: 0.25, ease: EASE_IN_OUT });
+        trackAnim(a);
+        a.finished.then(() => { clone.remove(); detailCloneRef.current = null; }).catch(() => {});
       }
 
       // kiosk-menu fades in
       const menu = container.querySelector<HTMLElement>('.kiosk-menu');
       if (menu) {
-        tl.fromTo(menu,
-          { opacity: 0 },
-          { opacity: 1, duration: 0.27, ease: 'power2.in',
-            onComplete: () => { gsap.set(menu, { clearProps: 'opacity' }); } },
-          0
-        );
+        const a = animate(menu, { opacity: [0, 1] }, { duration: 0.27, ease: EASE_IN });
+        trackAnim(a);
+        a.finished.then(() => { menu.style.removeProperty('opacity'); }).catch(() => {});
       }
       return;
     }
 
-    // ── 1. Categories-col: FLIP with transform-origin top left ───────────
-    if (flipStateRef.current) {
-      const state = flipStateRef.current;
-      flipStateRef.current = null;
+    // ── 1. Categories-col: Manual FLIP with transform-origin top left ──────
+    const catColEl = container.querySelector<HTMLElement>('[data-flip-id="categories-col"]');
+    if (catColEl && catColPrevRef.current) {
+      const prevRect = catColPrevRef.current;
+      catColPrevRef.current = null;
 
-      const catCol = container.querySelector('[data-flip-id="categories-col"]');
-      if (catCol) gsap.set(catCol, { transformOrigin: 'top left' });
+      const newRect = catColEl.getBoundingClientRect();
+      const dx = prevRect.left - newRect.left;
+      const dy = prevRect.top - newRect.top;
+      const scaleFromX = prevRect.width / newRect.width;
+      const scaleFromY = prevRect.height / newRect.height;
 
-      const flipTween = Flip.from(state, {
-        duration: DURATION,
-        ease: EASE,
-        scale: true,
-        absolute: false,
-      });
-      tl.add(flipTween, 0);
+      catColEl.style.transformOrigin = 'top left';
+
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(scaleFromX - 1) > 0.01 || Math.abs(scaleFromY - 1) > 0.01) {
+        const a = animate(catColEl, {
+          x: [dx, 0],
+          y: [dy, 0],
+          scaleX: [scaleFromX, 1],
+          scaleY: [scaleFromY, 1],
+        }, { duration: DURATION, ease: EASE_IN_OUT });
+        trackAnim(a);
+        a.finished.then(() => { clearInlineProps(catColEl, 'transform'); }).catch(() => {});
+      }
     }
 
-    // ── 2. Items-col: decoupled x (fast) + scaleX (normal) ───────────────
+    // ── 2. Items-col: decoupled x (fast) + scaleX (normal) ─────────────────
     //
     //  Why not FLIP for items-col:
     //  FLIP applies translateX + scaleX simultaneously. Mathematically, with any
@@ -203,81 +261,59 @@ export default function KioskApp() {
       // then left and bottom edges grow outward.
       const dx = (prev.left + prev.width) - (newRect.left + newRect.width);
 
-      gsap.set(itemsColEl, { transformOrigin: '100% 0%' });
+      itemsColEl.style.transformOrigin = '100% 0%';
 
-      // Position: right edge moves to final position at scale speed
-      if (Math.abs(dx) > 0.5) {
-        tl.fromTo(itemsColEl,
-          { x: dx },
-          { x: 0, duration: DURATION, ease: EASE },
-          0
-        );
-      }
-
-      // Scale: grows from top-right corner toward bottom-left
-      if (Math.abs(scaleFromX - 1) > 0.01 || Math.abs(scaleFromY - 1) > 0.01) {
-        tl.fromTo(itemsColEl,
-          { scaleX: scaleFromX, scaleY: scaleFromY },
-          { scaleX: 1, scaleY: 1, duration: DURATION, ease: EASE },
-          0
-        );
+      // Position + Scale combined — all at same duration/ease
+      if (Math.abs(dx) > 0.5 || Math.abs(scaleFromX - 1) > 0.01 || Math.abs(scaleFromY - 1) > 0.01) {
+        trackAnim(animate(itemsColEl, {
+          x: [dx, 0],
+          scaleX: [scaleFromX, 1],
+          scaleY: [scaleFromY, 1],
+        }, { duration: DURATION, ease: EASE_IN_OUT }));
       }
     }
 
-    // ── 3. Background color ──────────────────────────────────────────────
-    tl.to(container, {
+    // ── 3. Background color ────────────────────────────────────────────────
+    trackAnim(animate(container, {
       backgroundColor: BG[focusColumn],
-      duration: DURATION,
-      ease: EASE,
-    }, 0);
+    }, { duration: DURATION, ease: EASE_IN_OUT }));
 
-    // ── 4. Opacity — fromTo() with explicit values ───────────────────────
+    // ── 4. Opacity — explicit from/to values ───────────────────────────────
     //
-    //  Why fromTo() instead of from():
-    //  from() reads the "current" value (which may be a leftover inline style
-    //  from a previous animation) as the destination, causing wrong targets.
-    //  fromTo() ignores any existing inline styles entirely — both FROM and TO
-    //  are explicit, so animations are always predictable and glitch-free.
+    //  Keyframe arrays [from, to] ignore any existing inline styles entirely —
+    //  both FROM and TO are explicit, so animations are always predictable.
     //
     if (isItems) {
       // Non-active categories: full opacity → dimmed
-      const dimmedCats = container.querySelectorAll('.category-item--dimmed');
+      const dimmedCats = container.querySelectorAll<HTMLElement>('.category-item--dimmed');
       if (dimmedCats.length) {
-        tl.fromTo(dimmedCats,
-          { opacity: 1 },
-          { opacity: 0.4, duration: DURATION, ease: EASE },
-          0
-        );
+        for (const el of dimmedCats) {
+          trackAnim(animate(el, { opacity: [1, 0.4] }, { duration: DURATION, ease: EASE_IN_OUT }));
+        }
       }
 
       // Item rows: were dimmed (compact view) → now full opacity
-      const itemRows = container.querySelectorAll('.item-row');
+      const itemRows = container.querySelectorAll<HTMLElement>('.item-row');
       if (itemRows.length) {
-        tl.fromTo(itemRows,
-          { opacity: 0.4 },
-          { opacity: 1, duration: DURATION, ease: EASE },
-          0
-        );
+        for (const el of itemRows) {
+          trackAnim(animate(el, { opacity: [0.4, 1] }, { duration: DURATION, ease: EASE_IN_OUT }));
+        }
       }
     } else {
       // Going back to categories: non-active categories undim
-      const catItems = container.querySelectorAll('.category-item:not(.category-item--active)');
+      const catItems = container.querySelectorAll<HTMLElement>('.category-item:not(.category-item--active)');
       if (catItems.length) {
-        tl.fromTo(catItems,
-          { opacity: wasItems ? 0.4 : 1 },
-          { opacity: 1, duration: DURATION, ease: EASE },
-          0
-        );
+        for (const el of catItems) {
+          trackAnim(animate(el, { opacity: [wasItems ? 0.4 : 1, 1] }, { duration: DURATION, ease: EASE_IN_OUT }));
+        }
       }
 
       // Item rows: now in compact view → dim them
-      const itemRowsDimmed = container.querySelectorAll('.item-row--dimmed');
+      const itemRowsDimmed = container.querySelectorAll<HTMLElement>('.item-row--dimmed');
       if (itemRowsDimmed.length) {
-        tl.fromTo(itemRowsDimmed,
-          { opacity: 1 },
-          { opacity: 0.4, duration: DURATION, ease: EASE },
-          0
-        );
+        for (const el of itemRowsDimmed) {
+          trackAnim(animate(el, { opacity: [1, 0.4] }, { duration: DURATION, ease: EASE_IN_OUT }));
+        }
       }
     }
 
@@ -286,10 +322,9 @@ export default function KioskApp() {
     //  Each poster in the vertical stack animates from its corresponding grid
     //  cell (captured before the state change) to its natural position in the
     //  stack. Pure CSS transforms (x, y, scaleX, scaleY) leave document flow
-    //  untouched — no FLIP, no explicit width/height overrides.
+    //  untouched — no explicit width/height overrides.
     //
-    //  Only forward (categories → items). Reverse just snaps back (no issue
-    //  with overflow:hidden clipping on this path).
+    //  Only forward (categories → items). Reverse is handled in section 6.
     //
     if (isItems && gridCellRectsRef.current.length > 0) {
       const stackEl = container.querySelector<HTMLElement>('.image-stack');
@@ -297,26 +332,26 @@ export default function KioskApp() {
         const gridRects = gridCellRectsRef.current;
         gridCellRectsRef.current = [];
 
-        const posterEls = stackEl.querySelectorAll<HTMLElement>('.image-placeholder');
-        posterEls.forEach((posterEl, i) => {
+        const posterEls = Array.from(stackEl.querySelectorAll<HTMLElement>('.image-placeholder'));
+        for (let i = 0; i < posterEls.length; i++) {
+          const posterEl = posterEls[i];
           const gridRect = gridRects[i];
-          if (!gridRect) return; // no corresponding grid cell → skip
+          if (!gridRect) continue; // no corresponding grid cell → skip
 
-          gsap.killTweensOf(posterEl);
           const newRect = posterEl.getBoundingClientRect();
           const scaleFromX = gridRect.width  / newRect.width;
           const scaleFromY = gridRect.height / newRect.height;
           const dx = gridRect.left - newRect.left;
           const dy = gridRect.top  - newRect.top;
 
-          gsap.set(posterEl, { transformOrigin: '0% 0%' });
-          const posterTween = gsap.fromTo(posterEl,
-            { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
-            { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
-              duration: DURATION * 2, ease: 'power3.out' }
-          );
-          tl.add(posterTween, 0);
-        });
+          posterEl.style.transformOrigin = '0% 0%';
+          trackAnim(animate(posterEl, {
+            x: [dx, 0],
+            y: [dy, 0],
+            scaleX: [scaleFromX, 1],
+            scaleY: [scaleFromY, 1],
+          }, { duration: DURATION * 2, ease: EASE_OUT_3 }));
+        }
       }
     }
 
@@ -326,16 +361,17 @@ export default function KioskApp() {
     //  the visual position/size of its corresponding stack poster and shrinks
     //  to its natural grid position/size. Animating the wrapper (not the inner
     //  .image-placeholder) avoids overflow:hidden clipping mid-animation.
-    //  overflow:visible is set temporarily and restored in onComplete.
+    //  overflow:visible is set temporarily and restored on completion.
     //
     if (!isItems && !isDetail && stackPosterRectsRef.current.length > 0) {
       const stackRects = stackPosterRectsRef.current;
       stackPosterRectsRef.current = [];
 
-      const gridCellEls = container.querySelectorAll<HTMLElement>('.image-cell');
-      gridCellEls.forEach((cellEl, i) => {
+      const gridCellEls = Array.from(container.querySelectorAll<HTMLElement>('.image-cell'));
+      for (let i = 0; i < gridCellEls.length; i++) {
+        const cellEl = gridCellEls[i];
         const stackRect = stackRects[i];
-        if (!stackRect) return; // no corresponding stack poster → skip
+        if (!stackRect) continue; // no corresponding stack poster → skip
 
         const newRect = cellEl.getBoundingClientRect();
         const scaleFromX = stackRect.width  / newRect.width;
@@ -343,18 +379,23 @@ export default function KioskApp() {
         const dx = stackRect.left - newRect.left;
         const dy = stackRect.top  - newRect.top;
 
-        gsap.set(cellEl, { transformOrigin: '0% 0%', overflow: 'visible' });
-        const cellTween = gsap.fromTo(cellEl,
-          { x: dx, y: dy, scaleX: scaleFromX, scaleY: scaleFromY },
-          { x: 0,  y: 0,  scaleX: 1,          scaleY: 1,
-            duration: DURATION * 2, ease: 'power3.out',
-            onComplete: () => { gsap.set(cellEl, { clearProps: 'overflow,transform' }); }
-          }
-        );
-        tl.add(cellTween, 0);
-      });
+        cellEl.style.transformOrigin = '0% 0%';
+        cellEl.style.overflow = 'visible';
+
+        const a = animate(cellEl, {
+          x: [dx, 0],
+          y: [dy, 0],
+          scaleX: [scaleFromX, 1],
+          scaleY: [scaleFromY, 1],
+        }, { duration: DURATION * 2, ease: EASE_OUT_3 });
+        trackAnim(a);
+        a.finished.then(() => {
+          clearInlineProps(cellEl, 'transform');
+          cellEl.style.removeProperty('overflow');
+        }).catch(() => {});
+      }
     }
-  }, [focusColumn]);
+  }, [focusColumn, trackAnim]);
 
   // ─── Stack scroll: keep active poster at the top ───────────────────────────
   useLayoutEffect(() => {
@@ -371,11 +412,15 @@ export default function KioskApp() {
     if (detailScrollYRef.current !== null) {
       const fromY = targetY + detailScrollYRef.current;
       detailScrollYRef.current = null;
-      gsap.fromTo(stack, { y: fromY }, { y: targetY, duration: 0.5, ease: 'power2.out' });
+      const a = animate(stack, { y: [fromY, targetY] }, { duration: 0.5, ease: EASE_OUT });
+      trackAnim(a);
+      a.finished.then(() => { imageStackYRef.current = targetY; }).catch(() => {});
     } else {
-      gsap.to(stack, { y: targetY, duration: DURATION, ease: EASE });
+      const a = animate(stack, { y: targetY }, { duration: DURATION, ease: EASE_IN_OUT });
+      trackAnim(a);
+      a.finished.then(() => { imageStackYRef.current = targetY; }).catch(() => {});
     }
-  }, [activeItemIndex, focusColumn]);
+  }, [activeItemIndex, focusColumn, trackAnim]);
 
   // ─── Detail scroll: keep focused item at DETAIL_FOCUS_Y ────────────────────
   useLayoutEffect(() => {
@@ -384,7 +429,9 @@ export default function KioskApp() {
 
     // Index 0 = poster — scroll back to show poster at top
     if (detailFocusIndex === 0) {
-      gsap.to(content, { y: 0, duration: DURATION, ease: EASE });
+      const a = animate(content, { y: 0 }, { duration: DURATION, ease: EASE_IN_OUT });
+      trackAnim(a);
+      a.finished.then(() => { detailContentYRef.current = 0; }).catch(() => {});
       return;
     }
 
@@ -399,12 +446,16 @@ export default function KioskApp() {
 
     if (detailInitialRef.current) {
       // First render in detail mode — smooth scroll from poster-visible to scrolled-up
-      gsap.fromTo(content, { y: 0 }, { y: targetY, duration: 0.5, ease: 'power2.out' });
+      const a = animate(content, { y: [0, targetY] }, { duration: 0.5, ease: EASE_OUT });
+      trackAnim(a);
+      a.finished.then(() => { detailContentYRef.current = targetY; }).catch(() => {});
       detailInitialRef.current = false;
     } else {
-      gsap.to(content, { y: targetY, duration: DURATION, ease: EASE });
+      const a = animate(content, { y: targetY }, { duration: DURATION, ease: EASE_IN_OUT });
+      trackAnim(a);
+      a.finished.then(() => { detailContentYRef.current = targetY; }).catch(() => {});
     }
-  }, [detailFocusIndex, focusColumn]);
+  }, [detailFocusIndex, focusColumn, trackAnim]);
 
   // ─── Capture state BEFORE state change, then switch ────────────────────────
   const captureAndSwitch = useCallback((newFocus: FocusColumn) => {
@@ -413,58 +464,47 @@ export default function KioskApp() {
     const container = containerRef.current;
     const currentFocus = focusColumnRef.current;
 
-    // Categories-col: FLIP handles this (position unchanged, only size changes)
-    const catCol = container.querySelector('[data-flip-id="categories-col"]');
-    // Items-col: manual animation (position + size both change → FLIP can't
-    // produce "grow from left" regardless of transformOrigin)
+    const catCol = container.querySelector<HTMLElement>('[data-flip-id="categories-col"]');
     const itemsColEl = container.querySelector<HTMLElement>('[data-flip-id="items-col"]');
+    const catItems = container.querySelectorAll<HTMLElement>('.category-item');
+    const itemRows = container.querySelectorAll<HTMLElement>('.item-row');
 
-    const catItems = container.querySelectorAll('.category-item');
-    const itemRows = container.querySelectorAll('.item-row');
+    // Cancel ALL running animations — reverts to pre-animation state
+    stopAllAnims();
 
-    // Kill running animations
-    if (catCol) Flip.killFlipsOf(catCol);
-    if (itemsColEl) gsap.killTweensOf(itemsColEl);
-    // Kill stack + individual poster tweens (if currently in items view)
-    if (imageStackRef.current) {
-      gsap.killTweensOf(imageStackRef.current);
-      const stackPosterEls = imageStackRef.current.querySelectorAll<HTMLElement>('.image-placeholder');
-      gsap.killTweensOf([...stackPosterEls]);
-    }
-    // Kill grid cell tweens and restore their styles (if currently in categories view)
+    // .cancel() reverts backgroundColor to pre-animation value, but CSS doesn't
+    // define it — set it explicitly to the correct color for the current state.
+    container.style.backgroundColor = BG[currentFocus];
+
+    // Restore grid cell styles
     const gridCellEls = container.querySelectorAll<HTMLElement>('.image-cell');
-    gsap.killTweensOf([...gridCellEls]);
-    gsap.set([...gridCellEls], { clearProps: 'overflow,transform' });
-    gsap.killTweensOf([...(catCol ? [catCol] : []), ...catItems, ...itemRows]);
+    for (const el of gridCellEls) {
+      clearInlineProps(el, 'transform');
+      el.style.removeProperty('overflow');
+    }
 
     // Remove leftover menu clone (if user switches before dissolve finishes)
     if (menuCloneRef.current) {
-      gsap.killTweensOf(menuCloneRef.current);
       menuCloneRef.current.remove();
       menuCloneRef.current = null;
     }
     // Remove leftover detail clone (if user switches before dissolve finishes)
     if (detailCloneRef.current) {
-      gsap.killTweensOf(detailCloneRef.current);
       detailCloneRef.current.remove();
       detailCloneRef.current = null;
     }
 
-    // Kill detail-specific tweens
+    // Clear leftover inline styles so transitions start from a known state
+    if (catCol) clearInlineProps(catCol, 'transform');
+    if (itemsColEl) clearInlineProps(itemsColEl, 'transform');
+    for (const el of catItems) el.style.removeProperty('opacity');
+    for (const el of itemRows) el.style.removeProperty('opacity');
     const detailInfo = container.querySelector<HTMLElement>('.detail-info');
     const menu = container.querySelector<HTMLElement>('.kiosk-menu');
     const modCards = container.querySelectorAll<HTMLElement>('.mod-card, .detail-action');
-    if (detailInfo) gsap.killTweensOf(detailInfo);
-    if (menu) gsap.killTweensOf(menu);
-    if (modCards.length) gsap.killTweensOf([...modCards]);
-
-    // Clear leftover inline styles so transitions start from a known state
-    if (catCol) gsap.set(catCol, { clearProps: 'transform' });
-    if (itemsColEl) gsap.set(itemsColEl, { clearProps: 'transform' });
-    gsap.set([...catItems, ...itemRows], { clearProps: 'opacity' });
-    if (detailInfo) gsap.set(detailInfo, { clearProps: 'opacity,transform' });
-    if (menu) gsap.set(menu, { clearProps: 'opacity' });
-    if (modCards.length) gsap.set([...modCards], { clearProps: 'opacity,transform' });
+    if (detailInfo) clearInlineProps(detailInfo, 'transform,opacity');
+    if (menu) menu.style.removeProperty('opacity');
+    for (const el of modCards) clearInlineProps(el, 'transform,opacity');
 
     // Capture FLIP and rect states only for categories ↔ items transitions
     const isCatItemsTransition =
@@ -472,8 +512,8 @@ export default function KioskApp() {
       (newFocus === 'categories' || newFocus === 'items');
 
     if (isCatItemsTransition) {
-      // Capture categories-col FLIP state from clean layout
-      if (catCol) flipStateRef.current = Flip.getState(catCol);
+      // Capture categories-col rect from clean layout for manual FLIP
+      if (catCol) catColPrevRef.current = catCol.getBoundingClientRect();
 
       // Capture items-col rect from clean layout for manual animation
       if (itemsColEl) {
@@ -495,10 +535,10 @@ export default function KioskApp() {
       if (itemsColEl) {
         detailFromRectRef.current = itemsColEl.getBoundingClientRect();
       }
-      const menu = container.querySelector<HTMLElement>('.kiosk-menu');
-      if (menu) {
-        const clone = menu.cloneNode(true) as HTMLElement;
-        const rect = menu.getBoundingClientRect();
+      const menuEl = container.querySelector<HTMLElement>('.kiosk-menu');
+      if (menuEl) {
+        const clone = menuEl.cloneNode(true) as HTMLElement;
+        const rect = menuEl.getBoundingClientRect();
         const containerRect = container.getBoundingClientRect();
         clone.style.position = 'absolute';
         clone.style.left = `${rect.left - containerRect.left}px`;
@@ -513,10 +553,10 @@ export default function KioskApp() {
 
     // Capture detail-info clone and scroll Y when going back to items from detail
     if (newFocus === 'items' && currentFocus === 'detail') {
-      const detailInfo = container.querySelector<HTMLElement>('.detail-info');
-      if (detailInfo) {
-        const clone = detailInfo.cloneNode(true) as HTMLElement;
-        const rect = detailInfo.getBoundingClientRect();
+      const detailInfoEl = container.querySelector<HTMLElement>('.detail-info');
+      if (detailInfoEl) {
+        const clone = detailInfoEl.cloneNode(true) as HTMLElement;
+        const rect = detailInfoEl.getBoundingClientRect();
         const containerRect = container.getBoundingClientRect();
         clone.style.position = 'absolute';
         clone.style.left = `${rect.left - containerRect.left}px`;
@@ -528,23 +568,21 @@ export default function KioskApp() {
         detailCloneRef.current = clone;
       }
       // Capture current scroll Y of detail-content so stack can animate from it
-      if (detailContentRef.current) {
-        const y = gsap.getProperty(detailContentRef.current, 'y') as number;
-        detailScrollYRef.current = y || 0;
-      }
+      detailScrollYRef.current = detailContentYRef.current;
     }
 
     // Capture ALL stack poster rects when leaving items view to categories.
     // Reset stack scroll first so rects are at natural (unscrolled) positions —
     // the grid doesn't remember which item was active, so always animate from y=0.
     if (newFocus === 'categories' && currentFocus === 'items' && imageStackRef.current) {
-      gsap.set(imageStackRef.current, { y: 0 });
+      imageStackRef.current.style.transform = 'translateY(0px)';
+      imageStackYRef.current = 0;
       const stackPosterEls = imageStackRef.current.querySelectorAll<HTMLElement>('.image-placeholder');
       stackPosterRectsRef.current = Array.from(stackPosterEls).map(el => el.getBoundingClientRect());
     }
 
     setFocusColumn(newFocus);
-  }, []);
+  }, [stopAllAnims]);
 
   // ─── Order handlers ─────────────────────────────────────────────────────────
   const handleAddToOrder = useCallback(() => {
@@ -736,7 +774,7 @@ export default function KioskApp() {
         </div>
       ) : (
         <div className="kiosk-menu">
-          {/* Categories column — FLIP scales this as a WHOLE BLOCK */}
+          {/* Categories column — manual FLIP scales this as a WHOLE BLOCK */}
           <div
             className={`kiosk-categories ${isCategoriesFocused ? 'kiosk-categories--focused' : 'kiosk-categories--compact'}`}
             data-flip-id="categories-col"
